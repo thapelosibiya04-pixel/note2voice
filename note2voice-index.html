@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note2Voice — Turn your notes into speech</title>
+<meta name="description" content="Paste your notes, choose an available voice, and listen with Note2Voice.">
+<style>
+:root{--blue:#2457d6;--purple:#7048d8;--ink:#17213b;--muted:#667085;--line:#e5e9f2;--bg:#f5f7ff}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:linear-gradient(135deg,#f4f7ff,#f8f4ff);color:var(--ink)}
+header{padding:22px max(22px,calc((100% - 1040px)/2));display:flex;align-items:center;gap:12px}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--blue),var(--purple));display:grid;place-items:center;color:white;font-size:23px}
+.brand{font-weight:800;font-size:21px;letter-spacing:-.5px}.tag{color:var(--muted);font-size:13px}
+main{max-width:900px;margin:30px auto;padding:0 20px 50px}
+.hero{text-align:center;margin:26px auto 28px}.hero h1{font-size:clamp(32px,6vw,48px);margin:0 0 10px;letter-spacing:-1.8px}.hero h1 span{background:linear-gradient(90deg,var(--blue),var(--purple));color:transparent;background-clip:text}.hero p{color:var(--muted);margin:0;font-size:16px}
+.panel{background:white;border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 18px 50px #263b7410}
+.label{font-weight:700;display:block;margin:0 0 10px}
+textarea{width:100%;min-height:230px;resize:vertical;border:1px solid #dce2ef;border-radius:14px;padding:16px;font:15px/1.6 system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:var(--ink);outline:none}
+textarea:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px #2457d61a}
+.meta{display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--muted);font-size:12px;margin:8px 0 22px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+select{width:100%;padding:12px;border:1px solid #dce2ef;border-radius:12px;background:white;color:var(--ink);font:inherit}
+.speedrow{display:flex;align-items:center;gap:12px}.speedrow input{width:100%;accent-color:var(--blue)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+button{border:0;border-radius:12px;padding:12px 17px;font-weight:700;font-size:14px;cursor:pointer}
+.primary{background:linear-gradient(90deg,var(--blue),var(--purple));color:white;flex:1}
+.secondary{background:#eef2ff;color:#2949a8}.plain{background:#f2f4f7;color:#344054}
+button:disabled{opacity:.45;cursor:not-allowed}
+.status{min-height:22px;margin:15px 0 0;color:var(--muted);font-size:13px}
+.note{margin:18px 2px 0;color:var(--muted);font-size:12px;line-height:1.55}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:22px}
+@media(max-width:620px){.controls{grid-template-columns:1fr}.panel{padding:17px}.meta{align-items:flex-start}.hero{margin-top:18px}}
+</style>
+</head>
+<body>
+<header><div class="logo" aria-hidden="true">♫</div><div><div class="brand">Note2Voice</div><div class="tag">Your notes. Your voice. Your way.</div></div></header>
+<main>
+<section class="hero"><h1>Turn your notes into <span>audio.</span></h1><p>Paste, choose a voice, and listen. Your study notes, spoken out loud.</p></section>
+<section class="panel">
+<label class="label" for="notes">Paste or type your notes</label>
+<textarea id="notes" placeholder="Copy notes from Word, a PDF, Google Docs or your class notes, then paste them here..."></textarea>
+<div class="meta"><span id="count">0 characters</span><span>Tip: use Ctrl+V (Windows) or ⌘+V (Mac) to paste</span></div>
+<div class="controls">
+<div><label class="label" for="voice">Choose a voice</label><select id="voice"><option>Loading voices…</option></select></div>
+<div><label class="label" for="rate">Speaking speed <span id="rateValue">1.0×</span></label><div class="speedrow"><input id="rate" type="range" min="0.6" max="1.8" step="0.1" value="1"></div></div>
+</div>
+<div class="actions">
+<button class="primary" id="play">▶ Play notes</button>
+<button class="secondary" id="pause" disabled>Ⅱ Pause</button>
+<button class="secondary" id="resume" disabled>▶ Resume</button>
+<button class="plain" id="stop" disabled>■ Stop</button>
+<button class="plain" id="copy">Copy notes</button>
+<button class="plain" id="clear">Clear</button>
+</div>
+<div class="status" id="status" role="status" aria-live="polite">Ready. Paste some notes to get started.</div>
+</section>
+<p class="note">Privacy: this basic version reads text using speech voices available in your browser or device. It does not upload your notes to a server. Available voices and languages vary by device. This version plays speech but does not create an MP3 download.</p>
+</main>
+<footer>© <span id="year"></span> Note2Voice</footer>
+<script>
+(() => {
+ const synth = window.speechSynthesis;
+ const notes = document.getElementById('notes');
+ const voiceSelect = document.getElementById('voice');
+ const status = document.getElementById('status');
+ const rate = document.getElementById('rate');
+ const rateValue = document.getElementById('rateValue');
+ const play = document.getElementById('play');
+ const pause = document.getElementById('pause');
+ const resume = document.getElementById('resume');
+ const stop = document.getElementById('stop');
+ let voices = [];
+ let chunks = [];
+ let chunkIndex = 0;
+ let runId = 0;
+
+ document.getElementById('year').textContent = new Date().getFullYear();
+ function updateCount(){document.getElementById('count').textContent = notes.value.length.toLocaleString() + ' characters';}
+ notes.addEventListener('input', updateCount);
+ rate.addEventListener('input', () => rateValue.textContent = Number(rate.value).toFixed(1) + '×');
+
+ function loadVoices(){
+   voices = synth ? synth.getVoices() : [];
+   const previous = voiceSelect.value;
+   voiceSelect.innerHTML = '';
+   if (!voices.length) {
+     const opt = document.createElement('option');
+     opt.textContent = synth ? 'No voices found yet — try refreshing' : 'Speech is not supported in this browser';
+     voiceSelect.appendChild(opt);
+     return;
+   }
+   voices.forEach((v,i) => {
+     const opt = document.createElement('option');
+     opt.value = String(i);
+     opt.textContent = `${v.name} (${v.lang})${v.default ? ' — default' : ''}`;
+     voiceSelect.appendChild(opt);
+   });
+   if (previous && [...voiceSelect.options].some(o=>o.value===previous)) voiceSelect.value=previous;
+   else {
+     const preferred = voices.findIndex(v=>v.lang.toLowerCase().startsWith('en'));
+     voiceSelect.value = String(preferred >= 0 ? preferred : 0);
+   }
+ }
+ if (synth) {
+   loadVoices();
+   if (typeof synth.onvoiceschanged !== 'undefined') synth.onvoiceschanged = loadVoices;
+   setTimeout(loadVoices, 700);
+ }
+
+ function splitText(text, max=180){
+   const sentences = text.match(/[^.!?。！？\n]+[.!?。！？]?|\n+/g) || [text];
+   const out=[]; let current='';
+   for (const sentence of sentences) {
+     const s=sentence.trim();
+     if(!s) continue;
+     if((current+' '+s).trim().length<=max){current=(current+' '+s).trim();continue;}
+     if(current) out.push(current);
+     if(s.length<=max) current=s;
+     else { for(let i=0;i<s.length;i+=max) out.push(s.slice(i,i+max)); current=''; }
+   }
+   if(current) out.push(current);
+   return out;
+ }
+ function setButtons(running){
+   pause.disabled=!running || !synth || synth.paused;
+   resume.disabled=!running || !synth || !synth.paused;
+   stop.disabled=!running;
+ }
+ function speakNext(id){
+   if(id!==runId) return;
+   if(chunkIndex>=chunks.length){status.textContent='Finished. Your notes have been read aloud.';setButtons(false);return;}
+   const utterance=new SpeechSynthesisUtterance(chunks[chunkIndex]);
+   const selected=voices[Number(voiceSelect.value)];
+   if(selected) utterance.voice=selected;
+   utterance.rate=Number(rate.value);
+   utterance.onend=()=>{if(id===runId){chunkIndex++;speakNext(id);}};
+   utterance.onerror=(event)=>{if(id===runId){status.textContent='Audio could not play: '+event.error;setButtons(false);}};
+   synth.speak(utterance);
+ }
+ play.addEventListener('click',()=>{
+   if(!synth){status.textContent='Sorry, this browser does not support speech playback. Try an updated Chrome, Edge, Safari or Firefox browser.';return;}
+   const text=notes.value.trim();
+   if(!text){status.textContent='Please paste or type your notes first.';notes.focus();return;}
+   runId++; synth.cancel(); chunks=splitText(text);chunkIndex=0;
+   status.textContent='Reading your notes…';setButtons(true);speakNext(runId);
+ });
+ pause.addEventListener('click',()=>{synth.pause();status.textContent='Paused.';setButtons(true);});
+ resume.addEventListener('click',()=>{synth.resume();status.textContent='Reading your notes…';setButtons(true);});
+ stop.addEventListener('click',()=>{runId++;synth.cancel();chunks=[];chunkIndex=0;status.textContent='Stopped.';setButtons(false);});
+ document.getElementById('copy').addEventListener('click',async()=>{
+   if(!notes.value){status.textContent='There are no notes to copy.';return;}
+   try{await navigator.clipboard.writeText(notes.value);status.textContent='Notes copied to clipboard.';}
+   catch(e){notes.select();status.textContent='Select the highlighted notes and copy them using Ctrl+C or ⌘+C.';}
+ });
+ document.getElementById('clear').addEventListener('click',()=>{runId++;if(synth)synth.cancel();notes.value='';updateCount();status.textContent='Text cleared.';setButtons(false);});
+})();
+</script>
+</body>
+</html>
